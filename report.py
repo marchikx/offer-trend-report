@@ -1,7 +1,8 @@
 """Turn a CSV of campaign statistics into a report: what grows, what burns out, what can be scaled.
 
-Usage: python report.py campaigns.csv
+Usage: python report.py campaigns.csv [--skip-last DAYS]
 """
+import argparse
 import csv
 import math
 import sys
@@ -104,6 +105,15 @@ def sparkline(values: list[float]) -> str:
     return "".join(BARS[min(7, int(v / top * 7.99))] for v in values)
 
 
+def without_last(groups: dict[str, list[Day]], days: int) -> dict[str, list[Day]]:
+    """Drop the most recent days, whose conversions have not all arrived yet."""
+    if days <= 0 or not groups:
+        return groups
+    end = max(d.day for g in groups.values() for d in g) - timedelta(days=days)
+    kept = {name: [d for d in g if d.day <= end] for name, g in groups.items()}
+    return {name: g for name, g in kept.items() if g}
+
+
 def judge(name: str, days: list[Day], last: date) -> Verdict:
     week = lambda back: [d for d in days if last - timedelta(days=7 * back + 6) <= d.day <= last - timedelta(days=7 * back)]
     w4, w3, w2 = week(0), week(1), week(2)
@@ -159,9 +169,10 @@ def render(groups: dict[str, list[Day]], found: list[Verdict], skipped: list[str
     return "\n".join(lines)
 
 
-def main(source: Path) -> int:
+def main(source: Path, skip_last: int = 0) -> int:
     try:
         groups, skipped = load(source)
+        groups = without_last(groups, skip_last)
         found = analyse(groups)
     except (OSError, ValueError) as err:
         print(f"Не вдалося зробити звіт: {err}", file=sys.stderr)
@@ -173,4 +184,8 @@ def main(source: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1] if len(sys.argv) > 1 else "campaigns.csv")))
+    parser = argparse.ArgumentParser(description="Звіт по оферах з одного CSV")
+    parser.add_argument("source", type=Path, nargs="?", default=Path("campaigns.csv"))
+    parser.add_argument("--skip-last", type=int, default=0, help="скільки останніх днів відкинути, якщо конверсії доходять із затримкою")
+    args = parser.parse_args()
+    sys.exit(main(args.source, args.skip_last))

@@ -66,3 +66,13 @@ def test_missing_column_is_named(tmp_path, capsys):
     path.write_text("date,offer\n2026-12-01,X\n", encoding="utf-8")
     assert report.main(path) == 1
     assert "revenue" in capsys.readouterr().err
+
+
+def test_late_conversions_look_like_burnout_until_the_last_days_are_skipped(tmp_path):
+    rows = make_data.build()
+    late = sorted({r["date"] for r in rows})[-3:]
+    rows = [{**r, "leads": str(int(r["leads"]) // 10)} if r["date"] in late and r["offer"] == "Crash Rocket" and r["geo"] == "DE" else r for r in rows]
+    groups, _ = report.load(save(tmp_path / "c.csv", rows))
+    status = lambda g: {v.name: v.status for v in report.analyse(g)}["Crash Rocket · DE · TikTok"]
+    assert status(groups) == "вигорання"
+    assert status(report.without_last(groups, 3)) != "вигорання"
